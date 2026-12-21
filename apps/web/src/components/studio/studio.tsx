@@ -16,6 +16,10 @@ import { modelKindFor } from "../studio3d/garment";
 import { hasWebGL, preferredMode, type StudioMode } from "../studio3d/support";
 
 import { PhotoMockup, photoMockupFor } from "./photo-mockup";
+const Realistic3D = dynamic(() => import("../studio3d/realistic"), {
+  ssr: false,
+  loading: () => <p className="grid h-full place-items-center text-sm text-muted">Chargement de la vue 3D…</p>,
+});
 const Viewer3D = dynamic(() => import("../studio3d/viewer"), {
   ssr: false,
   loading: () => <p className="grid h-full place-items-center text-sm text-muted">Chargement de la vue 3D…</p>,
@@ -115,6 +119,8 @@ export function Studio({ product, quote, userId, initial, save, order, correctio
   const [webgl, setWebgl] = useState(true);
   // 3D failed to download (network) or lost its GPU context: show why and let the person retry.
   const [viewerFailed, setViewerFailed] = useState<null | "network">(null);
+  // Preview tab: realistic 3D (every product) or the product worn by people / its photo.
+  const [previewTab, setPreviewTab] = useState<"3d" | "photo">("3d");
   const [viewerKey, setViewerKey] = useState(0);
   useEffect(() => {
     const ok = hasWebGL();
@@ -442,7 +448,7 @@ export function Studio({ product, quote, userId, initial, save, order, correctio
             {(["edit", "split", "3d"] as const).map((m) => (
               <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m} disabled={m !== "edit" && !webgl && !photoSpec}
                 title={m !== "edit" && !webgl && !photoSpec ? "La 3D n'est pas disponible sur cet appareil" : undefined}
-                className={`rounded-full px-4 py-1.5 disabled:cursor-not-allowed disabled:opacity-40 ${mode === m ? "bg-ivoire text-brun" : "text-ivoire"}`}>{(photoSpec ? { edit: "2D", split: "2D + aperçu", "3d": "Aperçu" } : { edit: "2D", split: "2D + 3D", "3d": "3D" } as const)[m]}</button>
+                className={`rounded-full px-4 py-1.5 disabled:cursor-not-allowed disabled:opacity-40 ${mode === m ? "bg-ivoire text-brun" : "text-ivoire"}`}>{({ edit: "2D", split: "2D + 3D", "3d": "3D" } as const)[m]}</button>
             ))}
           </div>
         </div>
@@ -479,8 +485,19 @@ export function Studio({ product, quote, userId, initial, save, order, correctio
             {mode !== "edit" && (
               // Fixed height: the 3D canvas fills its box, so the box must not depend on the canvas (no resize loop).
               <div className={`relative overflow-hidden rounded-[24px] border border-line ${mode === "3d" ? "h-[70vh] min-h-[420px]" : "h-[380px] xl:h-[520px]"}`}>
-                {photoSpec ? (
+                {(photoSpec || !doc.allOver) && (
+                  <div className="absolute right-3 top-3 z-10 flex gap-1 rounded-full bg-brun p-1 text-xs font-bold" role="group" aria-label="Type d'aperçu">
+                    <button type="button" onClick={() => setPreviewTab("3d")} aria-pressed={previewTab === "3d"} className={`rounded-full px-3 py-1 ${previewTab === "3d" ? "bg-ivoire text-brun" : "text-ivoire"}`}>3D</button>
+                    {photoSpec && <button type="button" onClick={() => setPreviewTab("photo")} aria-pressed={previewTab === "photo"} className={`rounded-full px-3 py-1 ${previewTab === "photo" ? "bg-ivoire text-brun" : "text-ivoire"}`}>{photoSpec.people ? "Porté" : "Photo"}</button>}
+                  </div>
+                )}
+                {photoSpec && previewTab === "photo" ? (
                   <PhotoMockup spec={photoSpec} surfaces={shownDoc.surfaces} zones={product.zones} imageUrls={urls} activeZone={zone.key} colorHex={color.hex} />
+                ) : !doc.allOver && !viewerFailed ? (
+                  <Viewer3DBoundary key={`r${viewerKey}`} onFail={() => setViewerFailed("network")}>
+                    <Realistic3D slug={`${product.slug} ${product.categorySlug}`} colorHex={color.hex} surfaces={shownDoc.surfaces} zones={product.zones}
+                      imageUrls={urls} activeZone={zone.key} onContextLost={() => setViewerFailed("network")} />
+                  </Viewer3DBoundary>
                 ) : viewerFailed ? (
                   <div role="alert" className="grid h-full place-items-center gap-3 p-6 text-center text-sm">
                     <p className="max-w-sm text-muted">La vue 3D n&apos;a pas pu se charger (connexion interrompue ou carte graphique occupée). Votre création n&apos;est pas perdue et l&apos;édition 2D continue.</p>
